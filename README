@@ -1,0 +1,9 @@
+Commandes d’installation : npm install express, npm install nodemon, npm install mongoose dotenv @grpc/grpc-js @grpc/proto-loader.
+
+Commandes de lancement :
+- node rest.js : lancer le serveur REST.
+- node grpcServer.js : lancer le serveur gRPC.
+- node client.js : lancer le client gRPC.
+Les ports : 3000 pour REST et 50051 pour gRPC.
+
+La procédure des tests :(configurer le fichier .env avec l’adresse de connexion MongoDB Atlas.) utiliser Bruno pour tester les cinq endpoints REST et exécuter node client.js pour tester les deux méthodes gRPC. Créer une salle, vérifier sa disponibilité, créer une réservation, vérifier les conflits de créneaux, puis redémarrer les serveurs pour vérifier la persistance des données dans MongoDB Atlas.
