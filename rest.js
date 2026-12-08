@@ -1,119 +1,43 @@
 require("dotenv").config();
 const express = require("express");
-const connectDb = require("./config/db");
 const mongoose = require("mongoose");
+const connectDb = require("./config/db");
 const app = express();
 const PORT = 3000;
 app.use(express.json());
 const salleSchema = new mongoose.Schema({
-    nom: { type: String, required: true },
-    capacite: { type: Number, required: true, min: 1 }
+    name: { type: String, required: true, trim: true },
+    capacity: { type: Number, required: true, min: 1, max: 2147483647, validate: Number.isInteger }
 });
 const reservationSchema = new mongoose.Schema({
-    salleId: { type: mongoose.Schema.Types.ObjectId, ref: "Salle", required: true },
-    reservePar: { type: String, required: true },
-    debut: { type: Date, required: true },
-    fin: { type: Date, required: true }
+    roomId: { type: mongoose.Schema.Types.ObjectId, ref: "Salle", required: true },
+    reservedBy: { type: String, required: true, trim: true },
+    start: { type: Date, required: true },
+    end: { type: Date, required: true }
 });
-const Salle = mongoose.model("Salle", salleSchema, "salles");
+const Salle = mongoose.model("Salle", salleSchema, "rooms");
 const Reservation = mongoose.model("Reservation", reservationSchema, "reservations");
-const Password = "5000";
-function authentification(req, res, next) {
-    if (req.headers["password"] !== Password)
-        return res.status(403).json({ message: "Accès interdit" });
-    next();
+
+async function _addSalle(name, capacity) {
+    return await Salle.create({ name, capacity });
 }
-async function _getReservations(salleId) {
-    if (salleId) return await Reservation.find({ salleId });
-    return await Reservation.find();
-}
-async function getReservations(req, res) {
+async function addSalle(req, res) {
     try {
-        const reservations = await _getReservations(req.query.salleId);
-        res.status(200).json(reservations);
+        const { name, capacity } = req.body;
+        if (typeof name !== "string")
+            return res.status(400).json({ message: "Nom invalide" });
+        if (!name.trim())
+            return res.status(400).json({ message: "Nom obligatoire" });
+        if (!Number.isInteger(capacity))
+            return res.status(400).json({ message: "Capacité entière obligatoire" });
+        if (capacity < 1)
+            return res.status(400).json({ message: "Capacité strictement positive obligatoire" });
+        if (capacity > 2147483647)
+            return res.status(400).json({ message: "Capacité trop élevée" });
+        const salle = await _addSalle(name, capacity);
+        res.status(201).json(salle);
     } catch (err) {
-        res.status(500).json({ message: "Erreur serveur" });
-    }
-}
-async function _getReservation(id) {
-    return await Reservation.findById(id);
-}
-async function getReservation(req, res) {
-    try {
-        const reservation = await _getReservation(req.params.id);
-        if (!reservation) return res.status(404).json({ message: "Réservation introuvable" });
-        res.status(200).json(reservation);
-    } catch (err) {
-        res.status(500).json({ message: "Erreur serveur" });
-    }
-}
-async function _addReservation(salleId, reservePar, debut, fin) {
-    return await Reservation.create({ salleId, reservePar, debut, fin });
-}
-async function addReservation(req, res) {
-    try {
-        const { salleId, reservePar, debut, fin } = req.body;
-        if (!salleId) return res.status(400).json({ message: "Identifiant de salle obligatoire" });
-        if (!reservePar) return res.status(400).json({ message: "Nom obligatoire" });
-        if (!debut) return res.status(400).json({ message: "Date de début obligatoire" });
-        if (!fin) return res.status(400).json({ message: "Date de fin obligatoire" });
-        if (!(new Date(debut) < new Date(fin)))
-            return res.status(400).json({ message: "Dates invalides" });
-        const salle = await Salle.findById(salleId);
-        if (!salle) return res.status(404).json({ message: "Salle introuvable" });
-        const conflit = await Reservation.findOne({
-            salleId,
-            debut: { $lt: new Date(fin) },
-            fin: { $gt: new Date(debut) }
-        });
-        if (conflit) return res.status(409).json({ message: "Salle indisponible" });
-        const reservation = await _addReservation(salleId, reservePar, debut, fin);
-        res.status(201).json(reservation);
-    } catch (err) {
-        res.status(500).json({ message: "Erreur lors de l'ajout" });
-    }
-}
-async function _patchReservation(id, reservePar, debut, fin) {
-    const reservation = await Reservation.findById(id);
-    if (!reservation) return null;
-    if (reservePar !== undefined) reservation.reservePar = reservePar;
-    if (debut !== undefined) reservation.debut = debut;
-    if (fin !== undefined) reservation.fin = fin;
-    if (!(reservation.debut < reservation.fin))
-        throw new Error("Dates invalides");
-    const conflit = await Reservation.findOne({
-        _id: { $ne: id },
-        salleId: reservation.salleId,
-        debut: { $lt: reservation.fin },
-        fin: { $gt: reservation.debut }
-    });
-    if (conflit) throw new Error("Salle indisponible");
-    return await reservation.save();
-}
-async function patchReservation(req, res) {
-    try {
-        const { reservePar, debut, fin } = req.body;
-        const reservation = await _patchReservation(req.params.id, reservePar, debut, fin);
-        if (!reservation) return res.status(404).json({ message: "Réservation introuvable" });
-        res.status(200).json(reservation);
-    } catch (err) {
-        if (err.message === "Salle indisponible")
-            return res.status(409).json({ message: err.message });
-        if (err.message === "Dates invalides")
-            return res.status(400).json({ message: err.message });
-        res.status(500).json({ message: "Erreur serveur" });
-    }
-}
-async function _deleteReservation(id) {
-    return await Reservation.findByIdAndDelete(id);
-}
-async function deleteReservation(req, res) {
-    try {
-        const reservation = await _deleteReservation(req.params.id);
-        if (!reservation) return res.status(404).json({ message: "Réservation introuvable" });
-        res.status(200).json(reservation);
-    } catch (err) {
-        res.status(500).json({ message: "Erreur lors de la suppression" });
+        res.status(500).json({ message: "Erreur lors de la création" });
     }
 }
 async function _getSalles() {
@@ -132,79 +56,94 @@ async function _getSalle(id) {
 }
 async function getSalle(req, res) {
     try {
+        if (!mongoose.isObjectIdOrHexString(req.params.id))
+            return res.status(400).json({ message: "Identifiant invalide" });
         const salle = await _getSalle(req.params.id);
-        if (!salle) return res.status(404).json({ message: "Salle introuvable" });
+        if (!salle)
+            return res.status(404).json({ message: "Salle introuvable" });
         res.status(200).json(salle);
     } catch (err) {
         res.status(500).json({ message: "Erreur serveur" });
     }
 }
-async function _addSalle(nom, capacite) {
-    return await Salle.create({ nom, capacite });
+function erreur(status, message) {
+    const err = new Error(message);
+    err.status = status;
+    return err;
 }
-async function addSalle(req, res) {
+function verifierDates(start, end) {
+    if (typeof start !== "string")
+        throw erreur(400, "Date de début invalide");
+    if (typeof end !== "string")
+        throw erreur(400, "Date de fin invalide");
+    if (!start.endsWith("Z"))
+        throw erreur(400, "Date de début UTC obligatoire");
+    if (!end.endsWith("Z"))
+        throw erreur(400, "Date de fin UTC obligatoire");
+    if (!(new Date(start) < new Date(end)))
+        throw erreur(400, "Dates invalides");
+}
+async function _checkAvailability(roomId, start, end) {
+    if (!mongoose.isObjectIdOrHexString(roomId))
+        throw erreur(400, "Identifiant invalide");
+    verifierDates(start, end);
+    const salle = await _getSalle(roomId);
+    if (!salle)
+        throw erreur(404, "Salle introuvable");
+    const conflit = await Reservation.findOne({
+        roomId,
+        start: { $lt: new Date(end) },
+        end: { $gt: new Date(start) }
+    });
+    return !conflit;
+}
+async function _addReservation(roomId, reservedBy, start, end) {
+    if (typeof reservedBy !== "string")
+        throw erreur(400, "Demandeur invalide");
+    if (!reservedBy.trim())
+        throw erreur(400, "Demandeur obligatoire");
+    const disponible = await _checkAvailability(roomId, start, end);
+    if (!disponible)
+        throw erreur(409, "Créneau déjà occupé");
+    return await Reservation.create({ roomId, reservedBy, start, end });
+}
+async function addReservation(req, res) {
     try {
-        const { nom, capacite } = req.body;
-        if (typeof nom !== "string") return res.status(400).json({ message: "Nom invalide" });
-        if (!nom.trim()) return res.status(400).json({ message: "Nom obligatoire" });
-        if (!Number.isInteger(capacite)) return res.status(400).json({ message: "Capacité invalide" });
-        if (capacite < 1) return res.status(400).json({ message: "Capacité insuffisante" });
-        const salle = await _addSalle(nom, capacite);
-        res.status(201).json(salle);
+        const { roomId, reservedBy, start, end } = req.body;
+        const reservation = await _addReservation(roomId, reservedBy, start, end);
+        res.status(201).json(reservation);
     } catch (err) {
-        res.status(500).json({ message: "Erreur lors de l'ajout" });
+        res.status(err.status ?? 500).json({
+            message: err.status ? err.message : "Erreur serveur"
+        });
     }
 }
-async function _patchSalle(id, nom, capacite) {
-    const salle = await Salle.findById(id);
-    if (!salle) return null;
-    if (nom !== undefined) salle.nom = nom;
-    if (capacite !== undefined) salle.capacite = capacite;
-    return await salle.save();
+async function _getReservations(roomId) {
+    if (roomId !== undefined) {
+        if (!mongoose.isObjectIdOrHexString(roomId))
+            throw erreur(400, "Identifiant invalide");
+        return await Reservation.find({ roomId });
+    }
+    return await Reservation.find();
 }
-async function patchSalle(req, res) {
+async function getReservations(req, res) {
     try {
-        const { nom, capacite } = req.body;
-        if (nom !== undefined) {
-            if (typeof nom !== "string") return res.status(400).json({ message: "Nom invalide" });
-            if (!nom.trim()) return res.status(400).json({ message: "Nom obligatoire" });
-        }
-        if (capacite !== undefined) {
-            if (!Number.isInteger(capacite)) return res.status(400).json({ message: "Capacité invalide" });
-            if (capacite < 1) return res.status(400).json({ message: "Capacité insuffisante" });
-        }
-        const salle = await _patchSalle(req.params.id, nom, capacite);
-        if (!salle) return res.status(404).json({ message: "Salle introuvable" });
-        res.status(200).json(salle);
+        const reservations = await _getReservations(req.query.roomId);
+        res.status(200).json(reservations);
     } catch (err) {
-        res.status(500).json({ message: "Erreur lors de la modification" });
+        res.status(err.status ?? 500).json({
+            message: err.status ? err.message : "Erreur serveur"
+        });
     }
 }
-async function _deleteSalle(id) {
-    return await Salle.findByIdAndDelete(id);
+app.post("/rooms", addSalle);
+app.get("/rooms", getSalles);
+app.get("/rooms/:id", getSalle);
+app.post("/reservations", addReservation);
+app.get("/reservations", getReservations);
+module.exports = { app, _checkAvailability, _addReservation };
+if (require.main === module) {
+    connectDb()
+        .then(() => app.listen(PORT, () => console.log(`Serveur démarré sur le port ${PORT}`)))
+        .catch(err => console.error(err));
 }
-async function deleteSalle(req, res) {
-    try {
-        const id = req.params.id;
-        const reservation = await Reservation.findOne({ salleId: id });
-        if (reservation) return res.status(409).json({ message: "Cette salle possède des réservations" });
-        const salle = await _deleteSalle(id);
-        if (!salle) return res.status(404).json({ message: "Salle introuvable" });
-        res.status(200).json(salle);
-    } catch (err) {
-        res.status(500).json({ message: "Erreur lors de la suppression" });
-    }
-}
-app.get("/reservations", authentification, getReservations);
-app.get("/reservations/:id", authentification, getReservation);
-app.post("/reservations", authentification, addReservation);
-app.patch("/reservations/:id", authentification, patchReservation);
-app.delete("/reservations/:id", authentification, deleteReservation);
-app.get("/salles", authentification, getSalles);
-app.get("/salles/:id", authentification, getSalle);
-app.post("/salles", authentification, addSalle);
-app.patch("/salles/:id", authentification, patchSalle);
-app.delete("/salles/:id", authentification, deleteSalle);
-connectDb()
-    .then(() => app.listen(PORT, () => console.log(`Serveur démarré sur le port ${PORT}`)))
-    .catch(err => console.error(err));
