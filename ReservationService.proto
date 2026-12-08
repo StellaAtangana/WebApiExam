@@ -1,0 +1,27 @@
+syntax="proto3",
+service ReservationService {
+    rpc CheckAvailability (AvailabilityRequest) returns (AvailabilityResponse);
+    rpc CreateReservation (ReservationRequest) returns (ReservationResponse);
+}
+
+message AvailabilityRequest {
+    string roomId = 1;
+    string start = 2;
+    string end = 3;
+}
+message AvailabilityResponse {
+    bool available = 1;
+}
+message ReservationRequest {
+    string roomId = 1;
+    string reservedBy = 2;
+    string start = 3;
+    string end = 4;
+}
+message ReservationResponse {
+    string id = 1;
+    string roomId = 2;
+    string reservedBy = 3;
+    string start = 4;
+    string end = 5;
+}
